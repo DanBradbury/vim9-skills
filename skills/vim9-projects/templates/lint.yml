@@ -25,4 +25,4 @@ jobs:
           path: .ci-vinter
           persist-credentials: false
       - run: cargo install --locked --path .ci-vinter/rust --bin vinter
-      - run: vinter . --exclude=.ci-vinter,test,tests
+      - run: vinter . --exclude=.ci-vinter,test,tests,benchmark,website,example,vendor,fixtures

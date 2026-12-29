@@ -1,0 +1,6 @@
+*guard_late.txt*  Guard comes after a command
+
+                                                              *:GuardLate*
+:GuardLate      Fixture command.
+
+Requires Vim 9.1.

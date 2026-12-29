@@ -42,6 +42,7 @@ if [ ! -d "$ROOT" ]; then
 fi
 
 ROOT=$(CDPATH= cd -- "$ROOT" && pwd)
+VINTER_EXCLUDE="test,tests,benchmark,website,example,vendor,fixtures"
 REQUIRED_FAIL=0
 RECOMMENDED_FAIL=0
 ROWS=""
@@ -152,6 +153,52 @@ if [ -d "$ROOT/ftdetect" ]; then
 fi
 
 # --- load-guard ---
+# import autoload may precede the guard. A second source clears Vim9 imports,
+# and commands from the first load still need those names. Any other executable
+# statement before the guard is a failure.
+guard_order_error() {
+  awk '
+    function trim(s) {
+      sub(/^[[:space:]]+/, "", s)
+      sub(/[[:space:]]+$/, "", s)
+      return s
+    }
+    BEGIN { seen_guard = 0; seen_finish = 0; in_guard = 0; bad = 0 }
+    {
+      line = trim($0)
+      if (line == "" || line ~ /^#/ || line ~ /^"/) next
+      if (line ~ /^vim9script/) next
+      if (line ~ /^scriptencoding/) next
+      if (line ~ /^import[[:space:]]+autoload[[:space:]]/) next
+      if (!seen_guard) {
+        if (line ~ /^if[[:space:]]+exists\(/ && line ~ /g:loaded_/) {
+          seen_guard = 1
+          in_guard = 1
+          next
+        }
+        print "executable work appears before the g:loaded_ guard"
+        bad = 1
+        exit 1
+      }
+      if (in_guard) {
+        if (line ~ /^finish([[:space:]]|$)/) seen_finish = 1
+        if (line ~ /^endif/) in_guard = 0
+      }
+    }
+    END {
+      if (bad) exit 1
+      if (!seen_guard) {
+        print "missing g:loaded_ guard"
+        exit 1
+      }
+      if (!seen_finish) {
+        print "g:loaded_ guard does not finish"
+        exit 1
+      }
+    }
+  ' "$1"
+}
+
 if is_colorscheme; then
   add_row load-guard required pass "colorscheme has no plugin/ entry; guard not required"
 elif [ ! -d "$ROOT/plugin" ]; then
@@ -163,18 +210,19 @@ else
   for file in "$ROOT"/plugin/*.vim; do
     [ -f "$file" ] || continue
     plugin_count=$((plugin_count + 1))
-    if ! grep -q "g:loaded_" "$file"; then
-      guard_missing="${guard_missing}$(basename "$file") "
+    guard_error=$(guard_order_error "$file" || true)
+    if [ -n "$guard_error" ]; then
+      guard_missing="${guard_missing}$(basename "$file"): ${guard_error}; "
     fi
   done
   if [ "$plugin_count" -eq 0 ]; then
     add_row load-guard required fail "plugin/ has no .vim files"
     add_next "Add plugin/<name>.vim with a g:loaded_ guard."
   elif [ -n "$guard_missing" ]; then
-    add_row load-guard required fail "no g:loaded_ guard in ${guard_missing}"
-    add_next "Add a g:loaded_ guard and finish when the plugin is already loaded."
+    add_row load-guard required fail "$guard_missing"
+    add_next "Put the g:loaded_ guard and finish before commands, mappings, autocmds, and plain imports."
   else
-    add_row load-guard required pass "plugin files check g:loaded_"
+    add_row load-guard required pass "plugin files guard before executable work"
   fi
 fi
 
@@ -206,10 +254,13 @@ elif [ "$autoload_files" -eq 0 ]; then
 elif [ "$plugin_lines" -gt 80 ]; then
   add_row autoload-layout required fail "plugin/ is ${plugin_lines} lines; implementation likely lives there"
   add_next "Move implementation out of plugin/ into autoload/."
-elif [ "$plugin_lines" -gt 40 ]; then
-  add_row autoload-layout recommended warn "plugin/ is ${plugin_lines} lines across ${plugin_files} files"
 else
   add_row autoload-layout required pass "autoload/ has ${autoload_files} files; plugin/ is ${plugin_lines} lines"
+  if [ "$plugin_lines" -gt 40 ]; then
+    add_row plugin-size recommended warn "plugin/ is ${plugin_lines} lines across ${plugin_files} files"
+  else
+    add_row plugin-size recommended pass "plugin/ is ${plugin_lines} lines"
+  fi
 fi
 
 # --- vim9-tests ---
@@ -376,7 +427,7 @@ else
   set +e
   (
     cd "$ROOT" || exit 1
-    vinter . --exclude=test,tests,benchmark,website,example,vendor,fixtures
+    vinter . --exclude="$VINTER_EXCLUDE"
   ) >"$vinter_log" 2>&1
   vinter_status=$?
   set -e
@@ -444,12 +495,26 @@ else
 fi
 
 # --- vim-version ---
-if [ -f "$ROOT/README.md" ] && grep -E -q 'Vim 9\.[0-9]' "$ROOT/README.md"; then
-  version_line=$(grep -E -o 'Vim 9\.[0-9](\.[0-9]+)?' "$ROOT/README.md" | head -1)
-  add_row vim-version required pass "README states ${version_line}"
+readme_version=""
+help_version=""
+if [ -f "$ROOT/README.md" ]; then
+  readme_version=$(grep -E -o 'Vim 9\.[0-9]+(\.[0-9]+)?' "$ROOT/README.md" | head -1 || true)
+fi
+if [ -d "$ROOT/doc" ]; then
+  help_version=$(grep -h -E -o 'Vim 9\.[0-9]+(\.[0-9]+)?' "$ROOT"/doc/*.txt 2>/dev/null | head -1 || true)
+fi
+if [ -z "$readme_version" ]; then
+  add_row vim-version required fail "README does not state a specific Vim 9.x minimum"
+  add_next "State a minimum such as Vim 9.1 or Vim 9.2 in the README."
+elif [ -n "$help_version" ] && [ "$readme_version" != "$help_version" ]; then
+  add_row vim-version required fail "README says ${readme_version}; help says ${help_version}"
+  add_next "Make the README and help file name the same minimum Vim version."
 else
-  add_row vim-version required fail "README does not state a Vim 9.x requirement"
-  add_next "State the minimum Vim version in the README."
+  if [ -n "$help_version" ]; then
+    add_row vim-version required pass "README and help state ${readme_version}"
+  else
+    add_row vim-version required pass "README states ${readme_version}"
+  fi
 fi
 
 # --- license ---
@@ -465,28 +530,60 @@ help_files=""
 if [ -d "$ROOT/doc" ]; then
   help_files=$(find "$ROOT/doc" -maxdepth 1 -type f -name '*.txt' | sort || true)
 fi
+command_names=""
+for dir in plugin autoload; do
+  if [ -d "$ROOT/$dir" ]; then
+    found_commands=$(grep -R -h -E '^[[:space:]]*command!?' "$ROOT/$dir" --include='*.vim' 2>/dev/null || true)
+    if [ -n "$found_commands" ]; then
+      parsed=$(printf '%s\n' "$found_commands" | awk '
+        {
+          line = $0
+          sub(/^[[:space:]]*command!?[[:space:]]+/, "", line)
+          while (line ~ /^-/) {
+            sub(/^-[^[:space:]]+[[:space:]]+/, "", line)
+          }
+          if (match(line, /^[A-Z][A-Za-z0-9]*/)) print substr(line, RSTART, RLENGTH)
+        }
+      ')
+      command_names="${command_names}${parsed}
+"
+    fi
+  fi
+done
 if [ -n "$help_files" ]; then
   help_ok=1
   help_detail=""
   while IFS= read -r file; do
     [ -n "$file" ] || continue
+    base=$(basename "$file")
     first=$(head -1 "$file")
     case "$first" in
-      \**\**) ;;
-      *) help_ok=0; help_detail="${help_detail}$(basename "$file") missing *file.txt* tag; " ;;
+      *\*"$base"\**) ;;
+      *) help_ok=0; help_detail="${help_detail}${base} first-line tag does not match filename; " ;;
     esac
-    if ! grep -q '\*[^*]\+\*' "$file"; then
-      help_ok=0
-      help_detail="${help_detail}$(basename "$file") has no tags; "
-    fi
   done <<EOF
 $help_files
 EOF
+  missing_commands=""
+  if [ -n "$command_names" ]; then
+    while IFS= read -r command_name; do
+      [ -n "$command_name" ] || continue
+      if ! grep -R -F -q "*:${command_name}*" "$ROOT/doc" --include='*.txt'; then
+        missing_commands="${missing_commands}${command_name} "
+      fi
+    done <<EOF
+$command_names
+EOF
+  fi
+  if [ -n "$missing_commands" ]; then
+    help_ok=0
+    help_detail="${help_detail}missing command tags: ${missing_commands}"
+  fi
   if [ "$help_ok" -eq 1 ]; then
-    add_row help-doc required pass "doc/*.txt includes help tags"
+    add_row help-doc required pass "help filename tags match and every command has a *:Command* tag"
   else
     add_row help-doc required fail "$help_detail"
-    add_next "Write doc/<plugin>.txt with a *file.txt* header and command tags."
+    add_next "Make each help file's first-line tag match its filename, and add *:Command* tags for every user command."
   fi
 elif is_colorscheme; then
   add_row help-doc recommended warn "colorscheme has no doc/*.txt; README must document the styles"
@@ -592,8 +689,24 @@ else
   set -e
   if [ "$start_status" -eq 0 ] && [ -s "$start_log" ]; then
     last_ms=$(awk 'END { print $1 }' "$start_log")
-    plugin_ms=$(awk -v root="$ROOT" 'index($0, root) && /sourcing / { print $2; exit }' "$start_log")
-    add_row startup-measure recommended pass "startup clock ${last_ms} ms; plugin source ${plugin_ms:-n/a} ms"
+    plugin_path=""
+    if [ -n "$plugin_runtime" ]; then
+      plugin_path="${ROOT}/${plugin_runtime}"
+    fi
+    plugin_ms=$(awk -v plugin="$plugin_path" 'plugin != "" && index($0, "sourcing " plugin) { print $2; exit }' "$start_log")
+    repo_ms=$(awk -v root="$ROOT" '
+      index($0, "sourcing " root) {
+        # clock, self+sourced, and optional self
+        self = $2
+        if ($3 ~ /^[0-9]/) {
+          self = $3
+          sub(/:$/, "", self)
+        }
+        total += self
+      }
+      END { printf "%.3f", total + 0 }
+    ' "$start_log")
+    add_row startup-measure recommended pass "${plugin_runtime:-plugin} ${plugin_ms:-n/a} ms; repo scripts ${repo_ms} ms; startup clock ${last_ms} ms"
   else
     add_row startup-measure recommended warn "startuptime measurement failed"
   fi

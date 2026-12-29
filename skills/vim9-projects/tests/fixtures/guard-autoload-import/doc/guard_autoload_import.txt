@@ -1,0 +1,6 @@
+*guard_autoload_import.txt*  Autoload import before the guard
+
+                                                              *:GuardAutoload*
+:GuardAutoload  Fixture command.
+
+Requires Vim 9.1.
