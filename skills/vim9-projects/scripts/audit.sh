@@ -357,8 +357,20 @@ else
 fi
 
 # --- vinter ---
+vinter_is_rust=0
+if have vinter; then
+  vinter_path=$(command -v vinter)
+  if file -b "$vinter_path" 2>/dev/null | grep -qi 'ELF\|Mach-O\|executable'; then
+    vinter_is_rust=1
+  elif vinter 2>&1 | grep -q 'Usage: vinter \[file.vim|directory\]'; then
+    vinter_is_rust=1
+  fi
+fi
 if ! have vinter; then
-  add_row vinter required skip "vinter is not installed"
+  add_row vinter required skip "Rust vinter CLI is not installed"
+elif [ "$vinter_is_rust" -eq 0 ]; then
+  add_row vinter required fail "PATH vinter is not the Rust CLI"
+  add_next "Install the Rust vinter CLI from https://github.com/DanBradbury/vinter."
 else
   vinter_log=$(mktemp)
   set +e
@@ -381,30 +393,54 @@ fi
 
 # --- vinter-ci ---
 ci_vinter=0
+ci_vinter_rust=0
+ci_vinter_gem=0
 ci_vinter_pin=0
 if [ -d "$ROOT/.github/workflows" ]; then
   if grep -R -E -q 'vinter' "$ROOT/.github/workflows"; then
     ci_vinter=1
   fi
+  if grep -R -E -q 'cargo install.*vinter|DanBradbury/vinter' "$ROOT/.github/workflows"; then
+    ci_vinter_rust=1
+  fi
   for wf in "$ROOT"/.github/workflows/*; do
     [ -f "$wf" ] || continue
-    if grep -q 'vinter' "$wf" && grep -E -q 'vinter -v |--rev |ref: [0-9a-f]{7,}' "$wf"; then
+    if grep -E -q 'cargo install.*vinter|path:.*vinter.*/rust|DanBradbury/vinter' "$wf"; then
+      ci_vinter_rust=1
+    fi
+    if grep -E -q 'gem install[[:space:]]+vinter|bundle exec[[:space:]]+vinter' "$wf"; then
+      ci_vinter_gem=1
+    fi
+    if grep -q 'DanBradbury/vinter' "$wf" && grep -E -q -- '--rev |ref: [0-9a-f]{7,}|ref: v?[0-9]' "$wf"; then
       ci_vinter_pin=1
     fi
   done
 fi
-if [ "$ci_vinter" -eq 1 ]; then
-  add_row vinter-ci required pass "a workflow runs vinter"
+for gemfile in "$ROOT/Gemfile" "$ROOT/gems.rb"; do
+  if [ -f "$gemfile" ] && grep -E -q "gem[[:space:]]+['\"]vinter['\"]" "$gemfile"; then
+    ci_vinter_gem=1
+  fi
+done
+if [ "$ci_vinter_gem" -eq 1 ]; then
+  add_row vinter-ci required fail "uses Ruby gem vinter instead of Rust CLI"
+  add_next "Replace gem install vinter with the Rust CLI from DanBradbury/vinter."
+elif [ "$ci_vinter_rust" -eq 1 ]; then
+  add_row vinter-ci required pass "CI installs the Rust vinter CLI"
+elif [ "$ci_vinter" -eq 1 ]; then
+  add_row vinter-ci required fail "a workflow runs vinter but does not install the Rust CLI"
+  add_next "Install the Rust vinter CLI in CI with cargo install."
 else
   add_row vinter-ci required fail "no workflow runs vinter"
-  add_next "Add a workflow that installs vinter and fails on findings."
+  add_next "Add a workflow that installs the Rust vinter CLI and fails on findings."
 fi
-if [ "$ci_vinter_pin" -eq 1 ]; then
-  add_row vinter-pin recommended pass "CI pins a vinter revision or version"
-elif [ "$ci_vinter" -eq 1 ]; then
-  add_row vinter-pin recommended warn "CI runs vinter without a pinned revision"
+if [ "$ci_vinter_gem" -eq 1 ]; then
+  add_row vinter-pin recommended warn "CI pins or installs the Ruby gem, not the Rust CLI"
+elif [ "$ci_vinter_pin" -eq 1 ]; then
+  add_row vinter-pin recommended pass "CI pins a Rust vinter revision"
+elif [ "$ci_vinter_rust" -eq 1 ]; then
+  add_row vinter-pin recommended warn "CI installs the Rust CLI without a pinned revision"
 else
-  add_row vinter-pin recommended warn "no vinter CI to pin"
+  add_row vinter-pin recommended warn "no Rust vinter CI to pin"
 fi
 
 # --- vim-version ---

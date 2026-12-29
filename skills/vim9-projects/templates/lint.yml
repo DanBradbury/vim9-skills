@@ -15,10 +15,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/checkout@v4
         with:
           repository: DanBradbury/vinter
-          # Pin a reviewed commit. Bump it on purpose after reading the new findings.
+          # Pin a reviewed commit of the Rust CLI. Bump it on purpose after reading the new findings.
+          # Do not use the Ruby gem named vinter.
           ref: 5d5d4b1497a771a0e9dc12bacb76665cff6d6626
           path: .ci-vinter
           persist-credentials: false

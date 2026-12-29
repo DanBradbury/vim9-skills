@@ -27,15 +27,15 @@ Required items decide pass or fail. Recommended items are warnings.
 | `vim9-tests` | required | Tests are Vim9 script and use `assert_*()`. | The suite stays inside Vim, with no extra test framework. | Test files start with `vim9script`. A legacy, Vader, or Python driver is a miss. |
 | `tests-headless` | required | One documented command runs the suite headless and exits non-zero on failure. | The same command works on a laptop and in CI. | Run it. Typical form: `vim -Nu NONE -i NONE -n -es -S test/run.vim`. |
 | `tests-ci` | required | CI runs that command on push and pull request. | A suite that never runs in CI drifts. | A workflow invokes the headless test command. |
-| `vinter` | required | [vinter](https://github.com/DanBradbury/vinter) reports no findings on the plugin sources. | vinter checks the Vim9 header, `def`, and type annotations. | From the repo root: `vinter . --exclude=test,tests`. Exit status 0. |
-| `vinter-ci` | required | CI runs vinter and fails the job on findings. | Local lint and CI lint should match. | A workflow installs vinter and runs it. |
+| `vinter` | required | The Rust [vinter](https://github.com/DanBradbury/vinter) CLI reports no findings on the plugin sources. | vinter checks the Vim9 header, `def`, and type annotations. The standard linter is that Rust CLI, not the Ruby gem named `vinter`. | Install the CLI as vinter documents, then from the repo root run `vinter . --exclude=test,tests`. Exit status 0. |
+| `vinter-ci` | required | CI installs the Rust vinter CLI and fails the job on findings. | Local lint and CI lint should match, and both should use the same linter. | A workflow installs the Rust CLI with Cargo and runs `vinter`. `gem install vinter` or a Gemfile entry for the `vinter` gem fails this check as `uses Ruby gem vinter instead of Rust CLI`. |
 | `vim-version` | required | README states the minimum Vim version. | Users need the real requirement, including patches when the plugin checks `v:version`. | README names a version such as `Vim 9.1` or `Vim 9.2`. |
 | `license` | required | A `LICENSE` file is present. | Redistribution needs an explicit license. | File exists at the repo root. |
 | `help-doc` | required | User-facing commands are documented in `doc/*.txt` with `*tags*`. | Vim help is how plugin commands are looked up. `:help write-local-help` | `doc/*.txt` exists, the first line has a `*file.txt*` tag, and command tags such as `*:Command*` are present. A colorscheme may document itself in the README instead. |
 | `startup-work` | recommended | `plugin/` does not do network, disk scans, or other feature work at load. | Users pay that cost on every startup. | Read `plugin/`. Enabling a decoration the plugin exists to show is fine. Calling into auth, APIs, or a full reload is not. |
 | `version-guard` | recommended | Unsupported Vim versions get a clear error and `finish`. | A missing feature should fail with a sentence, not a stack of `E117` errors. | Look for `v:version` or `has()` checks in `plugin/`. |
 | `test-runner` | recommended | A runner collects `Test_*` functions, fails when none ran, and can compile `:def` functions with `:defcompile`. | One failing case should not hide the rest, and type errors in untested functions should still fail. | See the runner in [reference.md](reference.md). |
-| `vinter-pin` | recommended | CI pins the vinter revision or release. | A new rule should not fail CI by surprise. | Workflow installs a tag, commit, or gem version. |
+| `vinter-pin` | recommended | CI pins the Rust vinter revision. | A new rule should not fail CI by surprise. | Workflow checks out a commit or tag, or runs `cargo install --git ... --rev`. A pinned gem version does not count. |
 | `readme-badges` | recommended | README badges link to the test workflow, the vinter workflow, the Vim version, and the license. | The badges should match real workflows. | Drop a badge that has no workflow behind it. |
 | `startup-measure` | recommended | Record startup time with the plugin loaded. | A number makes a later regression visible. | `vim --startuptime`. [professor-vim](https://github.com/DanBradbury/professor-vim) is the fuller comparison tool. |
 
@@ -92,10 +92,16 @@ Only do this when the user asked for changes.
 3. Add `doc/<plugin>.txt` in Vim help format. Generate tags with `:helptags doc`.
 4. Re-run `sh scripts/audit.sh` and include the new table.
 
-Install current vinter from the vinter repository:
+Install the Rust CLI the way [vinter](https://github.com/DanBradbury/vinter) documents it. From a vinter checkout:
 
 ```sh
-cargo install --locked --git https://github.com/DanBradbury/vinter --bin vinter
+cargo install --locked --path rust --bin vinter
 ```
 
-Some older workflows still run `gem install vinter`. Prefer the Rust CLI from the vinter README, and pin the revision in CI.
+vinter publishes no release binaries. For CI, pin a reviewed commit:
+
+```sh
+cargo install --locked --git https://github.com/DanBradbury/vinter --rev <commit> --bin vinter
+```
+
+Or check out that commit and run `cargo install --locked --path rust --bin vinter`, as in [templates/lint.yml](templates/lint.yml). Do not install the Ruby gem named `vinter`.

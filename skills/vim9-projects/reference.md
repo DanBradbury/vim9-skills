@@ -10,10 +10,10 @@ No single repository meets every checklist item. The standard is the intersectio
 | --- | --- |
 | [github-issues.vim](https://github.com/DanBradbury/github-issues.vim) | Thin `plugin/` file, `import autoload`, Vim version and feature guard, Vim9 tests, pinned vinter in CI, `doc/github_issues.txt`, MIT license, README badges. |
 | [herdr.vim](https://github.com/DanBradbury/herdr.vim) | Smallest `plugin/` file in the set, vinter and headless tests in CI, clean current vinter run, README badges. Tests are still legacy Vim script. |
-| [copilot-chat.vim](https://github.com/DanBradbury/copilot-chat.vim) | Best Vim9 test runner: `Test_*` functions, headless `run-tests.sh`, `:defcompile` before the suite, optional coverage. `.vinter` ignores `missing-type-annotation`. `plugin/` imports many modules and calls `auth.VerifySignin()` at load. |
+| [copilot-chat.vim](https://github.com/DanBradbury/copilot-chat.vim) | Best Vim9 test runner: `Test_*` functions, headless `run-tests.sh`, `:defcompile` before the suite, optional coverage. `.vinter` ignores `missing-type-annotation`. `plugin/` imports many modules and calls `auth.VerifySignin()` at load. CI still installs the Ruby gem named `vinter`. |
 | [planit.vim](https://github.com/DanBradbury/planit.vim) | Vim9 `Test_*` suite and `test/run.sh`, help file with tags. No vinter workflow, no license file. The runner's `call(fname, [])` needs a Vim new enough to resolve `g:Test_*` from the bare name. |
 | [colorful-windows.vim](https://github.com/DanBradbury/colorful-windows.vim) | Vim9 test file, pinned vinter, CI on two Vim versions, license, README badges. No `doc/` help file. The plugin enables itself at load because the decoration is the product. |
-| [tokyonight.vim](https://github.com/DanBradbury/tokyonight.vim) | Colorscheme layout: `colors/` plus `autoload/`, no `plugin/`. vinter is pinned in CI. Tests are a Python driver around Vim, which is a reasonable colorscheme check and still not a Vim9 test suite. |
+| [tokyonight.vim](https://github.com/DanBradbury/tokyonight.vim) | Colorscheme layout: `colors/` plus `autoload/`, no `plugin/`. Tests are a Python driver around Vim, which is a reasonable colorscheme check and still not a Vim9 test suite. CI still installs the Ruby gem named `vinter`. |
 | [packview.vim](https://github.com/DanBradbury/packview.vim) | Performance practice: `professor.yml`, startup benchmarks, and a professor-vim workflow. Tests are Python. There is no vinter workflow and no `LICENSE`. |
 
 Weaker matches, useful as contrast:
@@ -38,13 +38,21 @@ The style guide adds formatting rules that vinter does not fully enforce: two-sp
 
 ## vinter
 
-Current vinter is the Rust CLI in `DanBradbury/vinter`. From a checkout:
+The standard linter is the Rust CLI in `DanBradbury/vinter`. It is not the Ruby gem named `vinter`. The vinter README documents a Cargo install from a checkout. There are no GitHub releases.
 
 ```sh
 cargo install --locked --path rust --bin vinter
 vinter .
 vinter . --exclude=test,tests
 ```
+
+Pin CI to a reviewed commit:
+
+```sh
+cargo install --locked --git https://github.com/DanBradbury/vinter --rev <commit> --bin vinter
+```
+
+`github-issues.vim` checks out a pinned vinter commit and installs from that tree. `colorful-windows.vim` uses `cargo install --git ... --rev`. Both are the Rust CLI.
 
 Exit status is 0 when clean and 1 when any finding is reported. A project `.vinter` file can ignore rules:
 
@@ -66,7 +74,7 @@ Rules in the current README:
 
 Ignore a rule only when the repository has a reason, and say so in the audit. `copilot-chat.vim` and `modes.vim` ignore `missing-type-annotation`.
 
-Older workflows install a Ruby gem named `vinter`. That gem can disagree with the current Rust CLI. Audit with the current CLI, and mention the CI installer separately.
+`copilot-chat.vim`, `tokyonight.vim`, `modes.vim`, and `github-actions.vim` still install the Ruby gem in CI. That fails `vinter-ci` with `uses Ruby gem vinter instead of Rust CLI`, even when a workflow runs a `vinter` command. Audit the sources with the Rust CLI.
 
 ## Test layout
 
