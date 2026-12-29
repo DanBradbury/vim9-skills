@@ -2,6 +2,12 @@
 
 Vim9script skills for Codex and Claude Code. Each [skill](skills/) works across projects on Windows, macOS, and Linux.
 
+## Skills
+
+| Skill | Use it to |
+| --- | --- |
+| [vim9-projects](skills/vim9-projects/SKILL.md) | Audit a Vim9 plugin against the project standard, or bring a repository up to that standard. The helper is `skills/vim9-projects/scripts/audit.sh`. |
+
 ## Install with your agent
 
 Paste this into **Codex or Claude Code** on each machine.
