@@ -40,11 +40,15 @@ The style guide adds formatting rules that vinter does not fully enforce: two-sp
 
 The standard linter is the Rust CLI in `DanBradbury/vinter`. It is not the Ruby gem named `vinter`. The vinter README documents a Cargo install from a checkout. There are no GitHub releases.
 
+Building the CLI needs a recent Cargo. A dependency requires `edition2024`. Cargo 1.83 failed with that error; `rustup toolchain install stable` worked.
+
 ```sh
 cargo install --locked --path rust --bin vinter
 vinter .
-vinter . --exclude=test,tests
+vinter . --exclude=test,tests,benchmark,website,example,vendor,fixtures
 ```
+
+That exclude list is the canonical one. Use it in local audits and in CI. A workflow that checks vinter out into `.ci-vinter` should add `.ci-vinter` to the same list.
 
 Pin CI to a reviewed commit:
 
@@ -108,13 +112,22 @@ Required structure is autoload-first and a short `plugin/` file. Recommended pra
 - `packview.vim` calls `packview#Reload()` and installs a `FileType` autocmd. A plugin manager has to see plugins at startup; measure that cost.
 - `copilot-chat.vim` calls `auth.VerifySignin()` while loading. That is the startup-work warning.
 
-Measure a simple sample:
+A `plugin/` file over 80 lines fails `autoload-layout`. A file of 41 to 80 lines is only the recommended `plugin-size` warning.
+
+## Load guard
+
+The `exists('g:loaded_...')` check and `finish` must run before commands, mappings, autocmds, calls, and a plain `import`. `import autoload` may appear before the guard. `prettyview.vim` does that because sourcing a Vim9 script again clears its imports, and commands defined on the first load still refer to those names. `import autoload` does not load the other script until an exported item is used.
+
+Measure a simple sample with the same command `audit.sh` uses. `-es` keeps Vim from waiting on the hit-enter prompt, and `runtime plugin/...` actually sources the plugin:
 
 ```sh
-vim -Nu NONE -i NONE -n --startuptime /tmp/plugin.startuptime \
+vim -Nu NONE -i NONE -n -es --startuptime /tmp/plugin.startuptime \
   --cmd 'set rtp^=/path/to/plugin' \
-  -c 'qa!'
+  -c 'runtime plugin/example.vim' \
+  -c 'qa!' </dev/null
 ```
+
+Report the `plugin/` file's `self+sourced` time, not the first sourced file under the repo. `copilot-chat.vim` sources `autoload/copilot_chat/auth.vim` before the `plugin/` line finishes, so the first match is the wrong file. Also sum the `self` time of every sourced script under the repository.
 
 Compare with the same command and an empty runtime path. For revision comparisons, budgets, and function profiles, use professor-vim. `packview.vim` is the repository that already does this in CI.
 
@@ -126,7 +139,9 @@ Put the help file in `doc/`, not `docs/`. Vim looks for `doc/*.txt` on `'runtime
 *example.txt*  Short description of the plugin
 ```
 
-Define tags for the plugin, each command, and each public variable. `github-actions.vim` keeps a help-format file in `docs/github_actions.txt`, so `:help` will not find it after a normal install.
+The tag on that first line must match the filename. `copilot-chat.vim` ships `doc/copilot_chat.txt` whose first line says `*copilot-chat.txt*`, so `:help copilot_chat.txt` does not land on the file tag.
+
+Define tags for the plugin, each command, and each public variable. Every `command!` in `plugin/` or `autoload/` needs a `*:Command*` tag. `copilot-chat.vim` defines `:CopilotChatSubmit`, `:CopilotChatSetActive`, and `:CopilotChatUsage` without those tags. `github-actions.vim` keeps a help-format file in `docs/github_actions.txt`, so `:help` will not find it after a normal install.
 
 `doc/tags` is generated. It does not need to be committed. Packagers and plugin managers can run `:helptags`.
 
@@ -171,3 +186,11 @@ The helper discovers tests in this order:
 A Vader suite with no Vim9 runner is a `tests-headless` failure. If the README documents a different command, run that command as well and prefer its result.
 
 The helper does not install vinter or Vim. Missing tools become `skip`.
+
+Run the helper's own checks with:
+
+```sh
+sh tests/run.sh
+```
+
+Those fixtures cover the help filename tag, missing command tags, guard order, Vim version agreement, and the startup-time parser.

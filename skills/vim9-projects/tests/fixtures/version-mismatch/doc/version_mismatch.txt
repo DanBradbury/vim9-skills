@@ -1,0 +1,6 @@
+*version_mismatch.txt*  Help names a patch the README omits
+
+                                                              *:VersionMismatch*
+:VersionMismatch Fixture command.
+
+Requires Vim 9.0.0185.

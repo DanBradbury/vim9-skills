@@ -1,0 +1,6 @@
+*good.txt*  Fixture plugin for the audit helper
+
+                                                              *:Good*
+:Good           Start the fixture plugin.
+
+Requires Vim 9.1.

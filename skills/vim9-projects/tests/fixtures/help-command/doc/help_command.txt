@@ -1,0 +1,6 @@
+*help_command.txt*  One command is undocumented
+
+                                                              *:Present*
+:Present        Documented fixture command.
+
+Requires Vim 9.1.
